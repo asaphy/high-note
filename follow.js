@@ -34,6 +34,31 @@ export function chroma(mags, sampleRate, fftSize) {
   return out.map(v => v / sum);
 }
 
+/** How noise-like a spectrum is between 150 Hz and 2 kHz: near 0 for a held note, about 0.5 for hiss. */
+export function roughness(mags, sampleRate, fftSize) {
+  const from = Math.ceil((150 * fftSize) / sampleRate), to = Math.floor((2000 * fftSize) / sampleRate);
+  let logs = 0, sum = 0;
+  for (let i = from; i < to; i++) { const p = mags[i] ** 2 + 1e-20; logs += Math.log(p); sum += p; }
+  return Math.exp(logs / (to - from)) / (sum / (to - from));
+}
+
+/**
+ * Tells singing from background sound. Phone microphones differ hugely in level, and iPhones are
+ * very quiet, so it goes by how musical the sound is and how far it stands above the room.
+ */
+export class Gate {
+  floor = 0.0003; quiet = Infinity;
+  /** level is the RMS of the last moment of sound, rough its roughness, dt the seconds since the last call. */
+  open(level, rough, dt) {
+    const musical = rough < 0.17 && level > Math.max(0.0002, this.floor * 1.5);
+    const carry = this.quiet < 0.5 && level > Math.max(0.006, this.floor * 4); // a consonant between notes
+    if (level < this.floor) this.floor = this.floor * 0.8 + level * 0.2;
+    else if (rough >= 0.17) this.floor += (level - this.floor) * (this.quiet < 0.5 ? 0.02 : 0.2);
+    this.quiet = musical ? 0 : this.quiet + dt;
+    return musical || carry;
+  }
+}
+
 /** The notes sung for each verse, in order: [{ verse, from, to }] as melody note indexes. */
 export function versePasses(song) {
   const spans = song.stanzas.map(lines => { const i = lines.flat().map(s => s[0]); return [Math.min(...i), Math.max(...i)]; });
