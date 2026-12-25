@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>High Note hymnal</title>
-<meta name="claude:search" content="A hymn and Christian song key finder for singers and worship leaders. Choose the highest note you can sing comfortably and it transposes 283 public-domain hymns to the right key, with full lyrics, chords, capo positions, a playable melody graph and a set list. Wine-red hymnal look with a gold line marking your top note.">
+<meta name="claude:search" content="A hymn and Christian song key finder for singers and worship leaders. Choose the highest note you can sing comfortably and it transposes 511 public-domain hymns and Christmas carols to the right key, with full lyrics, chords, capo positions, a playable melody graph and a set list. Wine-red hymnal look with a gold line marking your top note.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Choose your highest comfortable note and get the right key, lyrics and chords for 283 hymns.">
+<meta name="description" content="Choose your highest comfortable note and get the right key, lyrics and chords for 511 hymns and Christmas carols.">
 <meta name="theme-color" content="#5c0f2e">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
@@ -28,7 +28,7 @@
         <option value="all">All songs</option>
         <option value="set">My set list</option>
         <option value="mine">Songs I added</option>
-        <optgroup label="Theme or season" id="themes"></optgroup>
+        <optgroup label="Label" id="labels"></optgroup>
       </select>
     </div>
     <p id="count" role="status"></p>
@@ -41,6 +41,7 @@
         <div class="name">
           <h1 id="title">Loading the hymnal…</h1>
           <p id="credit"></p>
+          <div id="song-labels" role="group" aria-label="Labels"></div>
         </div>
         <button id="star" class="ghost" aria-pressed="false">Add to set</button>
       </div>
@@ -83,7 +84,7 @@
       <div id="lyrics"></div>
       <footer>
         <p id="source"></p>
-        <p>Scores and lyrics from the <a href="http://openhymnal.org/">Open Hymnal Project</a>, public domain in the United States. Chords are worked out from the four-part harmony.</p>
+        <p>Scores and lyrics from the <a href="http://openhymnal.org/">Open Hymnal Project</a>, <a href="https://github.com/bbloomf/christmas-carols">A Collection of Christmas Carols</a> and <a href="https://github.com/freehymns/hymns">Free Hymns</a>, public domain in the United States. Chords are worked out from the four-part harmony.</p>
       </footer>
     </section>
   </main>
@@ -102,6 +103,8 @@
     <p>For worship songs that aren’t in the hymnal. It stays in this browser. Put chords in square brackets before the syllable, such as [G]Grace.</p>
     <label>Title<input id="f-title" required maxlength="120"></label>
     <label>Writer or artist<input id="f-by" maxlength="120"></label>
+    <label>Labels, separated by commas<input id="f-labels" maxlength="160" list="label-names" placeholder="Christmas, Praise" autocomplete="off"></label>
+    <datalist id="label-names"></datalist>
     <div class="row">
       <label>Written in<select id="f-key"></select></label>
       <label>Highest sung note<select id="f-hi"></select></label>
