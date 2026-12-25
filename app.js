@@ -8,7 +8,10 @@ const VOICES = [ // comfortable melody ranges, sounding pitch
   ['Congregation', 74, 57], ['Soprano', 79, 60], ['Mezzo', 76, 57], ['Alto', 72, 53],
   ['Tenor', 67, 48], ['Baritone', 64, 45], ['Bass', 60, 41], ['Children', 74, 60],
 ];
-const KNOWN = `a-mighty-fortress-is-our-god-ein-feste-burg-isorhythmic abide-with-me all-creatures all-hail-the-power amazing-grace and-can-it-be angels-we-have away-in-a-manger be-still-my-soul be-thou-my-vision beautiful-savior blessed-assurance christ-arose christ-the-lord-is-risen-today-llanfair come-thou-fount come-thou-long crown-him faith-of-our-fathers for-all-the-saints for-the-beauty god-rest-ye guide-me-o hallelujah-what hark-the-herald he-leadeth holy-holy-holy how-firm i-need-thee immortal-invisible it-came-upon it-is-well jesus-loves-me jesus-christ-is-risen joy-to-the-world joyful-joyful let-all-mortal more-love my-faith-looks my-hope-is-built my-saviors-love nearer-my-god now-thank-we o-come-all o-come-o-come o-for-a-thousand o-little-town o-sacred-head o-the-deep our-god-our-help pass-me-not praise-god praise-my-soul praise-to-the-lord rock-of-ages savior-like-a silent-night take-my-life the-churchs-one the-first-noel the-love-of-god the-old-rugged to-god-be were-you-there what-a-friend what-child when-i-survey-the-wondrous-cross-hamburg when-the-roll whiter-than-snow`.split(/\s+/);
+const KNOWN = `a-mighty-fortress-is-our-god-ein-feste-burg-isorhythmic abide-with-me all-creatures all-hail-the-power amazing-grace and-can-it-be angels-we-have away-in-a-manger be-still-my-soul be-thou-my-vision beautiful-savior blessed-assurance blessed-be-the-name christ-arose christ-the-lord-is-risen-today-llanfair come-thou-fount come-thou-long coventry-carol crown-him deck-the-halls ding-dong eternal-father fairest-lord faith-of-our-fathers for-all-the-saints for-the-beauty go-tell-it god-be-with-you god-rest-ye good-christian-men good-king great-is-thy guide-me-o hallelujah-what hark-the-herald have-thine-own he-hideth he-leadeth here-we-come-a holy-holy-holy how-firm i-love-to-tell i-need-thee i-saw-three i-surrender-all i-will-sing-of immortal-invisible in-the-garden it-came-upon it-is-well jesus-christ-is-risen jesus-loves-me jesus-paid jingle-bells joy-to-the-world joyful-joyful just-as-i-am leaning-on let-all-mortal love-divine more-love my-faith-looks my-hope-is-built my-saviors-love nearer-my-god nothing-but-the-blood now-thank-we o-christmas-tree o-come-all o-come-o-come o-for-a-thousand o-holy-night o-little-town o-sacred-head o-the-deep o-worship once-in-royal onward-christian our-god-our-help pass-me-not praise-god praise-my-soul praise-to-the-lord rock-of-ages savior-like-a shall-we-gather silent-night softly-and standing-on-the sweet-hour take-my-life the-churchs-one the-first-noel the-holly the-love-of-god the-old-rugged there-is-a-fountain there-is-power this-is-my tis-so-sweet to-god-be trust-and-obey turn-your-eyes we-three-kings we-wish-you were-you-there what-a-friend what-child what-wondrous when-i-survey-the-wondrous-cross-hamburg when-the-roll while-shepherds whiter-than-snow`.split(/\s+/);
+
+// Seasons in the order of the church year, then everything else. Labels people make up follow these.
+const LABELS = ['Advent', 'Christmas', 'Festive', 'New Year', 'Epiphany', 'Holy Week and Lent', 'Easter', 'Holy Spirit', 'Thanksgiving', 'Praise', 'Prayer', 'Trust and comfort', 'Grace and salvation', 'Following Jesus', 'Word of God', 'Communion', 'Baptism', 'Missions', 'Church and home', 'Morning and evening', 'Heaven and hope'];
 
 // ---------- State, remembered in this browser ----------
 const STORE = 'high-note-v1';
@@ -36,7 +39,7 @@ const shownKey = (s, long) => { const p = placement(s); return keyLabel(p.tonic,
 const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f‑'’.,;:!?"]/g, '').toLowerCase();
 const words = line => line.map(([, t]) => t).join(' ').replace(/- /g, '').replace(/‑ /g, '-');
 function haystack(s) {
-  return (s.hay ??= plain([s.title, s.tune, s.credits, s.theme, ...(s.topics ?? []), s.text ?? '',
+  return (s.hay ??= plain([s.title, s.tune, s.credits, s.theme, ...(s.labels ?? []), ...(s.topics ?? []), s.text ?? '',
     ...(s.stanzas ?? []).flat().map(words), ...(s.refrain ?? []).map(words), ...(s.extra ?? []).flatMap(e => e.lines)].join(' ')));
 }
 const known = s => KNOWN.some(k => s.id.startsWith(k));
@@ -48,13 +51,21 @@ function matches() {
       .sort((a, b) => plain(b.title).includes(q) - plain(a.title).includes(q) || haystack(b).includes(q) - haystack(a).includes(q) || a.title.localeCompare(b.title));
   }
   if (f === 'set') return state.set.map(byId).filter(Boolean);
-  const pick = { known, all: () => true, mine: s => s.text !== undefined }[f] ?? (s => s.theme === f);
+  const pick = { known, all: () => true, mine: s => s.text !== undefined }[f] ?? (s => s.labels?.includes(f.slice(6)));
   return all().filter(pick).sort((a, b) => a.title.localeCompare(b.title));
+}
+/** Fills the label part of the filter, and falls back to the best known songs if the chosen label is gone. */
+function drawFilter() {
+  const used = new Map(); all().forEach(s => s.labels?.forEach(l => used.set(l, (used.get(l) ?? 0) + 1)));
+  const names = [...LABELS.filter(l => used.has(l)), ...[...used.keys()].filter(l => !LABELS.includes(l)).sort((a, b) => a.localeCompare(b))];
+  $('labels').innerHTML = names.map(l => `<option value="label:${esc(l)}">${esc(l)} (${used.get(l)})</option>`).join('');
+  $('label-names').innerHTML = names.map(l => `<option value="${esc(l)}">`).join('');
+  $('filter').value = state.filter; if ($('filter').selectedIndex < 0) $('filter').value = state.filter = 'known';
 }
 function drawList() {
   const rows = matches(), empty = { set: 'Your set list is empty. Open a song and choose Add to set.', mine: 'No songs added yet. Use Add a song, top right.' };
   $('count').textContent = rows.length ? `${rows.length} ${rows.length === 1 ? 'song' : 'songs'}, each with your key` : $('search').value ? 'No song matches. Try a line you remember, or add it yourself.' : empty[state.filter] ?? '';
-  $('list').innerHTML = rows.map(s => `<li><button data-id="${esc(s.id)}" aria-current="${s === song}"><span>${esc(s.title)}</span><small>${esc(s.tune || (s.text !== undefined ? s.credits || 'Added by you' : s.theme))}</small><b>${shownKey(s)}</b></button></li>`).join('');
+  $('list').innerHTML = rows.map(s => `<li><button data-id="${esc(s.id)}" aria-current="${s === song}"><span>${esc(s.title)}</span><small>${esc([s.text !== undefined ? s.credits || 'Added by you' : s.tune, ...(s.labels ?? [])].filter(Boolean).join(' · '))}</small><b>${shownKey(s)}</b></button></li>`).join('');
   if (state.filter === 'set' && rows.length && !$('search').value) $('list').insertAdjacentHTML('beforeend', '<li><button id="copy-set"><span>Copy set list with keys</span></button></li>');
 }
 const refreshListKeys = () => $('list').querySelectorAll('[data-id]').forEach(b => { b.querySelector('b').textContent = shownKey(byId(b.dataset.id)); b.setAttribute('aria-current', b.dataset.id === song.id); });
@@ -203,7 +214,8 @@ function openSong(id, push = true) {
   stop(); stopFollowing(); song = next; state.song = id; verse = 0;
   if (push && location.hash.slice(1) !== id) location.hash = id;
   $('title').textContent = song.title;
-  $('credit').textContent = song.text !== undefined ? song.credits : [song.tune && `Tune: ${song.tune}`, song.theme].filter(Boolean).join(' · ');
+  $('credit').textContent = song.text !== undefined ? song.credits : song.tune && `Tune: ${song.tune}`;
+  $('song-labels').innerHTML = (song.labels ?? []).map(l => `<button data-label="${esc(l)}" aria-label="Show all songs labelled ${esc(l)}">${esc(l)}</button>`).join('');
   $('source').textContent = song.text !== undefined ? '' : song.credits;
   $('mine-tools').hidden = song.text === undefined;
   const names = song.parts?.length === 3 ? ['alto', 'tenor', 'bass'] : [];
@@ -397,23 +409,30 @@ function lyricsText() {
 
 // ---------- Adding songs ----------
 let editing = null;
-const FIELDS = ['title', 'by', 'key', 'hi', 'lo', 'text'];
+const FIELDS = ['title', 'by', 'labels', 'key', 'hi', 'lo', 'text'];
 $('f-key').innerHTML = ['', 'm'].flatMap(m => Array.from({ length: 12 }, (_, i) => `<option value="${i}${m}">${m ? pitchName(i, i + 3) + ' minor' : keyName(i) + ' major'}</option>`)).join('');
 $('f-hi').innerHTML = $('f-lo').innerHTML = Array.from({ length: 49 }, (_, i) => `<option value="${88 - i}">${noteName(88 - i)}</option>`).join('');
 function openForm(s, draft) {
   editing = s?.id ?? null; $('form-h').textContent = s ? 'Edit song' : 'Add a song'; $('f-err').textContent = '';
-  const v = draft ?? (s ? { title: s.title, by: s.credits, key: s.tonic + s.mode, hi: s.hi, lo: s.lo, text: s.text } : { title: '', by: '', key: '7', hi: 74, lo: 62, text: '' });
-  FIELDS.forEach(f => ($('f-' + f).value = v[f])); $('song-dialog').showModal();
+  const v = draft ?? (s ? { title: s.title, by: s.credits, labels: (s.labels ?? []).join(', '), key: s.tonic + s.mode, hi: s.hi, lo: s.lo, text: s.text } : { title: '', by: '', labels: '', key: '7', hi: 74, lo: 62, text: '' });
+  FIELDS.forEach(f => ($('f-' + f).value = v[f] ?? '')); $('song-dialog').showModal();
+}
+/** "christmas, Youth night" becomes ['Christmas', 'Youth night'], reusing labels that already exist. */
+function readLabels(text) {
+  const have = [...LABELS, ...all().flatMap(s => s.labels ?? [])], out = new Map();
+  for (const l of text.split(',').map(l => l.trim().replace(/\s+/g, ' ')).filter(Boolean)) if (!out.has(l.toLowerCase())) out.set(l.toLowerCase(), have.find(h => h.toLowerCase() === l.toLowerCase()) ?? l);
+  return [...out.values()];
 }
 $('song-form').addEventListener('submit', e => {
   e.preventDefault();
   const v = Object.fromEntries(FIELDS.map(f => [f, $('f-' + f).value]));
   if (+v.lo >= +v.hi) { $('f-err').textContent = 'The lowest note needs to be below the highest note.'; return; }
   const mode = v.key.endsWith('m') ? 'm' : '', tonic = parseInt(v.key, 10);
-  const s = { id: editing ?? 'my-' + Date.now().toString(36), title: v.title.trim() || 'Untitled', credits: v.by.trim(), tonic, mode, sig: mode ? mod12(tonic + 3) : tonic, hi: +v.hi, lo: +v.lo, text: v.text.replace(/\r/g, '') };
+  const s = { id: editing ?? 'my-' + Date.now().toString(36), title: v.title.trim() || 'Untitled', credits: v.by.trim(), labels: readLabels(v.labels), tonic, mode, sig: mode ? mod12(tonic + 3) : tonic, hi: +v.hi, lo: +v.lo, text: v.text.replace(/\r/g, '') };
   const at = state.mine.findIndex(m => m.id === s.id);
   if (at >= 0) state.mine[at] = s; else state.mine.unshift(s);
-  if (!editing) state.filter = $('filter').value = 'mine';
+  if (!editing) state.filter = 'mine';
+  drawFilter();
   $('song-dialog').close(); $('search').value = ''; song = s; drawList(); openSong(s.id); toast('Saved in this browser');
 });
 
@@ -440,13 +459,18 @@ $('list').onclick = e => {
 };
 $('search').oninput = drawList;
 $('filter').onchange = e => { state.filter = e.target.value; $('search').value = ''; drawList(); save(); };
+$('song-labels').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  state.filter = $('filter').value = 'label:' + b.dataset.label; $('search').value = ''; drawList(); save();
+  if (innerWidth <= 940) toggleLibrary(true); else $('list').scrollTop = 0;
+};
 $('open-library').onclick = () => toggleLibrary(!$('library').classList.contains('open'));
 $('add-song').onclick = () => openForm(); $('edit-song').onclick = () => openForm(song); $('f-cancel').onclick = () => $('song-dialog').close();
 let armed = 0;
 $('delete-song').onclick = e => {
   if (Date.now() - armed > 4000) { armed = Date.now(); e.target.textContent = 'Delete for good?'; setTimeout(() => (e.target.textContent = 'Delete'), 4000); return; }
   state.mine = state.mine.filter(s => s.id !== song.id); state.set = state.set.filter(i => i !== song.id); delete state.below[song.id]; armed = 0;
-  drawList(); openSong('come-thou-fount-nettleton');
+  drawFilter(); drawList(); openSong('come-thou-fount-nettleton');
 };
 addEventListener('hashchange', () => { const id = location.hash.slice(1); if (id && id !== song?.id) openSong(id, false); });
 addEventListener('keydown', e => {
@@ -464,8 +488,7 @@ hot?.snapshot?.(() => ({ draft: $('song-dialog').open ? { editing, v: Object.fro
 try {
   const res = await fetch('data/songs.json'); if (!res.ok) throw new Error(res.status);
   hymns = await res.json();
-  $('themes').innerHTML = [...new Set(hymns.map(s => s.theme))].sort().map(t => `<option>${esc(t)}</option>`).join('');
-  $('filter').value = state.filter; if ($('filter').selectedIndex < 0) $('filter').value = state.filter = 'known';
+  drawFilter();
   const wanted = [location.hash.slice(1), state.song, 'come-thou-fount-nettleton'].find(byId);
   song = byId(wanted); drawList(); openSong(wanted, false);
   $('list').querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });

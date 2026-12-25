@@ -39,7 +39,9 @@ aside{background:var(--side);display:flex;flex-direction:column;overflow:hidden}
 .stage select{background:var(--wine3);border-color:#ffffff44;color:#fff;width:auto}
 .head{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
 h1{font:700 clamp(28px,3.6vw,44px)/1.08 var(--book);text-wrap:balance}
-#credit{color:var(--rose);margin-top:8px;font-size:15px}
+#credit{color:var(--rose);margin-top:8px;font-size:15px}#credit:empty{display:none}
+#song-labels{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}#song-labels:empty{display:none}
+#song-labels button{min-height:34px;padding:0 12px;border:0;border-radius:17px;background:var(--wine2);color:#fff;font-size:14px}#song-labels button:hover{background:var(--wine3)}
 .answer{display:flex;flex-wrap:wrap;gap:16px 40px;align-items:flex-end;justify-content:space-between;margin-top:20px}
 .key{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:14px}
 .key span{font-size:17px;color:var(--rose)}

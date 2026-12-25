@@ -1,5 +1,5 @@
-// Converts Open Hymnal Project ABC files into data/songs.json.
-// Usage: node scripts/build-songs.mjs <path to a checkout of the Open Hymnal>
+// Builds data/songs.json from the Open Hymnal Project's ABC files and two smaller collections.
+// Usage: node scripts/build-songs.mjs <openhymnal> <christmas-carols> <freehymns>
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +9,7 @@ const LETTER = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const MAJOR = { C: 0, G: 1, D: 2, A: 3, E: 4, B: 5, 'F#': 6, F: -1, Bb: -2, Eb: -3, Ab: -4, Db: -5, Gb: -6 };
 export const TICKS = 48; // per quarter note
 
-function keyInfo(sig) {
+export function keyInfo(sig) {
   const fifths = MAJOR[sig];
   if (fifths === undefined) throw new Error('unknown key ' + sig);
   const acc = {};
@@ -27,7 +27,7 @@ function duration(s, unit) {
 }
 
 // Tokenises one line of music and appends to the voice's state.
-function parseMusic(line, v, unit) {
+export function parseMusic(line, v, unit) {
   const src = line.replace(/![^!]*!/g, '').replace(/"[^"]*"/g, '').replace(/\{[^}]*\}/g, '')
     .replace(/\[[A-Z]:[^\]]*\]/g, '').replace(/%.*/, '').replace(/\\/g, '');
   const re = /(\((\d)(?::(\d*))?(?::(\d*))?)|(\[[^\]|]*\])([\d/]*)(-?)|([_^=]*)([A-Ga-gzxZ])([,']*)([\d/]*)(-?)|(:?\|+[\]:]?|\[\||:\|)|([<>]+)/g;
@@ -72,7 +72,7 @@ function parseMusic(line, v, unit) {
 }
 
 // Splits a w: line into one entry per note: text, '*' (no syllable) or null.
-function parseWords(line) {
+export function parseWords(line) {
   const out = [];
   for (const raw of line.trim().split(/\s+/)) {
     if (!raw || raw === '|') continue;
@@ -264,8 +264,12 @@ export function parseHymn(text, id, warn = () => {}) {
   };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const root = join(process.argv[2], 'Complete'), songs = [], skipped = [], warns = [];
+async function main() {
+  const { CAROLS, FREE, FIXES, KEEP } = await import('./catalog.mjs'), { parseCarol, header } = await import('./lilypond.mjs');
+  const { library, readFree } = await import('./freehymns.mjs'), { labelsFor } = await import('./labels.mjs'), { slug } = await import('./finish.mjs');
+  const [hymnal, carols, free] = process.argv.slice(2), songs = [], skipped = [], warns = [];
+  if (!free) throw new Error('Give three folders: openhymnal, christmas-carols and freehymns. See the README.');
+  const root = join(hymnal, 'Complete');
   for (const dir of readdirSync(root).sort()) for (const f of readdirSync(join(root, dir)).filter(f => f.endsWith('.abc')).sort()) {
     const base = f.slice(0, -4), dash = base.indexOf('-');
     const id = base.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -274,12 +278,38 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (r.skipped) { skipped.push(`${id}: ${r.skipped.slice(0, 200)}`); continue; }
       const t = base.slice(dash + 1).split('-')[0].replace(/_/g, ' ');
       r.song.tune = /^untitled$/i.test(t) ? '' : t;
+      r.song.labels = labelsFor(r.song.theme, r.song.topics);
       if (r.repeat) warns.push(id + ': has repeats');
       songs.push(r.song);
     } catch (e) { skipped.push(`${id}: ERROR ${e.message}`); }
+  }
+  // Two sources can hold the same hymn: compare titles and opening words.
+  const bare = s => s.normalize('NFD').toLowerCase().replace(/[^a-z]/g, ''), opening = s => bare(s.stanzas[0].flat().map(x => x[1]).join('')).slice(0, 24);
+  const add = song => {
+    const twin = songs.find(s => s.id === song.id || bare(s.title) === bare(song.title) || (opening(s) === opening(song) && s.tune === song.tune));
+    if (twin) { skipped.push(`${song.id}: same as ${twin.id}`); return; }
+    songs.push(song);
+  };
+  const plainTitle = t => t.replace(/[’‘]/g, "'").replace(/[!,]$/, ''), stop = t => t.trim().replace(/\s+/g, ' ').replace(/[.,;]*$/, '.').replace('Josesph', 'Joseph').replace('Garbriel', 'Gabriel').replace('Hoffmann', 'Hoffman');
+  for (const [file, { title = plainTitle(file), labels = ['Christmas'], tune = '', ...options } = {}] of CAROLS) {
+    const text = readFileSync(join(carols, 'ly/unmapped', file + '.ly'), 'utf8'), h = { ...header(text), ...options };
+    const from = h.tagline.replace(/^from\s*|,?\s*(via\s*)?[\w.\s-]*\.(com|org)\b.*$/gi, '').trim();
+    const credits = [h.poet && 'Words: ' + stop(h.poet), h.composer && 'Music: ' + stop(h.composer.replace(/^Arranged/, 'arranged')), h.arranger && stop(h.arranger), from && 'From ' + stop(from)].filter(Boolean).join(' ');
+    const { poet, composer, ...settings } = options;
+    add(parseCarol(text, { id: slug(title), title, tune, credits, theme: labels[0], topics: [], labels, ...settings }, w => warns.push(`${file}: ${w}`)));
+  }
+  const lib = library(free);
+  for (const [label, names] of Object.entries(FREE)) for (const name of names.split(' ')) {
+    try {
+      const r = readFree(lib, name, { id: '', title: '', tune: '', credits: '', theme: label, topics: [], labels: [label] }, FIXES[name]), s = r.song;
+      s.title = plainTitle(r.heading); s.id = slug(s.title); if (KEEP[name]) s.stanzas.length = KEEP[name];
+      const by = r.meta.split('\n').flatMap(l => { const m = l.match(/^\s*(Author|Translat\w+)[^:]*:\s*(.*\S)/); return m ? [(m[1] === 'Author' ? '' : 'translated by ') + m[2]] : []; }).filter(x => !KEEP[name] || !/unknown/i.test(x));
+      s.credits = `Words: ${stop(by.join('; '))} Music: ${stop(r.composer)}`; add(s);
+    } catch (e) { skipped.push(`${name}: ERROR ${e.message}`); }
   }
   const out = join(dirname(fileURLToPath(import.meta.url)), '../data/songs.json');
   writeFileSync(out, '[\n' + songs.map(s => JSON.stringify(s)).join(',\n') + '\n]\n');
   console.log(`${songs.length} songs written, ${skipped.length} skipped, ${warns.length} warnings`);
   console.log(skipped.join('\n')); console.log(warns.join('\n'));
 }
+if (process.argv[1] === fileURLToPath(import.meta.url)) main();
