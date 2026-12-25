@@ -1,7 +1,7 @@
 // Made-up singing for the tests: vibrato, wobbly tuning, strong overtones, breaths and noise.
 export const RATE = 16000, SIZE = 4096;
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-export function sing(song, { shift = 0, tempo = 1, cents = 25, noise = 0.02, parts = false, from = 0, to = song.melody.length, breath = 0.25, times = 1 } = {}) {
+export function sing(song, { shift = 0, tempo = 1, cents = 25, noise = 0.02, parts = false, from = 0, to = song.melody.length, breath = 0.25, times = 1, gain = 1 } = {}) {
   seed = 7;
   const spt = 60 / (song.bpm * tempo) / 48, out = [], truth = [];
   const starts = []; song.melody.reduce((t, n) => (starts.push(t), t + n[1]), 0);
@@ -24,7 +24,7 @@ export function sing(song, { shift = 0, tempo = 1, cents = 25, noise = 0.02, par
     }
     if (breath && i % 9 === 8) for (let s = 0; s < breath * RATE; s++) { out.push((rnd() - 0.5) * 2 * noise); truth.push(i); }
   }
-  return { audio: Float32Array.from(out), truth };
+  return { audio: Float32Array.from(out, x => x * gain), truth };
 }
 export function spectrum(audio, end) { // Hann window + radix-2 FFT
   const re = new Float64Array(SIZE), im = new Float64Array(SIZE);

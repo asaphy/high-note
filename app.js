@@ -1,5 +1,5 @@
 import { mod12, keyName, pitchName, noteName, isBlack, freq, keyOptions, capoOptions, transposeChord, isChord } from './music.js';
-import { Follower, versePasses, chroma } from './follow.js';
+import { Follower, Gate, versePasses, chroma, roughness } from './follow.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -234,7 +234,7 @@ function audio() {
     ctx = new (window.AudioContext ?? window.webkitAudioContext)();
     const comp = ctx.createDynamicsCompressor(); bus = ctx.createGain(); bus.gain.value = 0.5; bus.connect(comp).connect(ctx.destination);
   }
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
   return ctx;
 }
 function tone(midi, at, len, vol = 0.3, dest = bus) {
@@ -327,38 +327,62 @@ function showLine(spot, force) {
   const main = $('main'), box = main.getBoundingClientRect();
   main.scrollTo({ top: main.scrollTop + line.getBoundingClientRect().top - box.top - box.height * 0.3 });
 }
+/** Connects the microphone to the current audio context. */
+function plugIn(me) {
+  me.source?.disconnect(); me.ear?.disconnect();
+  me.ear = ctx.createAnalyser(); me.source = ctx.createMediaStreamSource(me.stream);
+  me.ear.fftSize = ctx.sampleRate > 32000 ? 16384 : 8192; me.ear.smoothingTimeConstant = 0;
+  const mute = ctx.createGain(); mute.gain.value = 0; // some browsers only run what leads to the speakers
+  me.source.connect(me.ear).connect(mute).connect(ctx.destination);
+  me.wave = new Float32Array(me.ear.fftSize); me.bins = new Float32Array(me.ear.frequencyBinCount);
+}
+/** Turning the microphone on can pause a phone's audio or change its sample rate, leaving pure silence. */
+function revive(me) {
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  else if (me.retries++ < 2) { ctx.close().catch(() => {}); ctx = null; audio(); plugIn(me); }
+}
+addEventListener('click', () => { if (following && ctx.state !== 'running') ctx.resume().catch(() => {}); });
 async function startFollowing() {
   stop(); $('follow').disabled = true;
   const wanted = song; let stream;
-  const c = audio(); // made inside the tap, which phones insist on
+  audio(); // made inside the tap, which phones insist on
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
   } catch (e) {
     return toast(e.name === 'NotAllowedError' ? 'The microphone is blocked. Allow it for this site in your browser settings, then try again.' : e.name === 'NotFoundError' ? 'No microphone was found on this device.' : 'The microphone couldn’t start. Another app may be using it.');
   } finally { $('follow').disabled = false; }
   if (song !== wanted || following) return stream.getTracks().forEach(t => t.stop());
-  const ear = c.createAnalyser(), source = c.createMediaStreamSource(stream), shift = placement(song).shift;
-  ear.fftSize = c.sampleRate > 32000 ? 16384 : 8192; ear.smoothingTimeConstant = 0; source.connect(ear);
-  const me = following = { stream, source, ear, shift, tracker: song.melody ? new Follower(song, shift) : null, line: null, hands: 0, deaf: 0, quiet: 0, floor: 0.003, pace: 1, lock: null };
+  const shift = placement(song).shift;
+  const me = following = { stream, shift, tracker: song.melody ? new Follower(song, shift) : null, line: null, hands: 0, deaf: 0, quiet: 0, dead: 0, retries: 0, gate: new Gate(), pace: 1, lock: null };
+  audio(); plugIn(me);
   stream.getTracks()[0].onended = () => { if (following === me) { stopFollowing(); toast('The microphone was disconnected.'); } };
   document.body.classList.add('following');
   $('listen').hidden = $('privacy').hidden = false; $('follow').hidden = true; $('pace').hidden = !!me.tracker;
-  $('heard').textContent = 'Listening. Start singing when you’re ready.';
+  const ready = 'Listening. Start singing when you’re ready.', say = text => { if ($('heard').textContent !== text) $('heard').textContent = text; };
+  say(ready);
   drawLyrics();
   if (me.tracker) { me.tracker.seek(me.tracker.passes[verse].start); showLine(me.tracker.cells[me.tracker.cell]); }
   else $('main').scrollTo({ top: $('main').scrollTop + $('lyrics').getBoundingClientRect().top - 120 });
   navigator.wakeLock?.request('screen').then(l => { if (following === me) me.lock = l; else l.release(); }).catch(() => {});
-  const wave = new Float32Array(ear.fftSize), bins = new Float32Array(ear.frequencyBinCount);
   let last = performance.now(), scroll = null;
   me.timer = setInterval(() => {
     const now = performance.now(), dt = Math.min(0.25, (now - last) / 1000); last = now;
+    const { ear, wave, bins } = me;
     ear.getFloatTimeDomainData(wave);
     let sum = 0; for (let i = wave.length - 4096; i < wave.length; i++) sum += wave[i] ** 2;
     const rms = Math.sqrt(sum / 4096);
-    me.floor = rms < me.floor ? me.floor * 0.8 + rms * 0.2 : Math.min(0.012, me.floor * 1.002 + 1e-6);
-    $('level').value = Math.min(1, Math.sqrt(rms * 4));
+    $('level').value = Math.min(1, Math.max(0, (20 * Math.log10(rms + 1e-9) + 75) / 60)); // -75 dB to -15 dB
+    if (rms === 0 || ctx.state !== 'running') { // a live microphone always has some hiss
+      const before = me.dead; me.dead += dt; me.quiet += dt; scroll = null;
+      if (Math.floor(before / 1.5) < Math.floor(me.dead / 1.5)) revive(me);
+      if (me.dead > 3) say(ctx.state === 'running' ? 'No sound from the microphone. Another app may be using it.' : 'Tap anywhere to turn the microphone on.');
+      return;
+    }
+    if (me.dead) { me.dead = 0; say(ready); }
     if (now < me.deaf) return;
-    if (rms < Math.max(0.006, me.floor * 2.2)) {
+    ear.getFloatFrequencyData(bins);
+    const mags = bins.map(d => 10 ** (d / 20));
+    if (!me.gate.open(rms, roughness(mags, ctx.sampleRate, ear.fftSize), dt)) {
       me.quiet += dt; scroll = null;
       if (me.done && me.quiet > 6) { stopFollowing(); toast('That’s the end of the song'); }
       return;
@@ -368,20 +392,18 @@ async function startFollowing() {
       if (now < me.hands) { scroll = null; return; }
       const line = $('lyrics').querySelector('.line')?.offsetHeight ?? 30;
       scroll = (scroll ?? $('main').scrollTop) + (line / 3.5) * me.pace * dt;
-      $('main').scrollTo({ top: scroll, behavior: 'instant' }); $('heard').textContent = 'Scrolling while you sing'; return;
+      $('main').scrollTo({ top: scroll, behavior: 'instant' }); say('Scrolling while you sing'); return;
     }
-    ear.getFloatFrequencyData(bins);
-    const spot = me.tracker.hear(chroma(bins.map(d => 10 ** (d / 20)), c.sampleRate, ear.fftSize), dt), n = song.stanzas.length;
+    const spot = me.tracker.hear(chroma(mags, ctx.sampleRate, ear.fftSize), dt), n = song.stanzas.length;
     me.done = spot.end;
-    const text = `Verse ${spot.pass < n ? spot.pass + 1 : song.extra[spot.pass - n].n} of ${me.tracker.passes.length}`;
-    if ($('heard').textContent !== text) $('heard').textContent = text;
+    say(`Verse ${spot.pass < n ? spot.pass + 1 : song.extra[spot.pass - n].n} of ${me.tracker.passes.length}`);
     showLine(spot);
   }, 100);
 }
 function stopFollowing() {
   if (!following) return;
   const f = following; following = null; clearInterval(f.timer);
-  f.stream.getTracks().forEach(t => { t.onended = null; t.stop(); }); f.source.disconnect(); f.lock?.release().catch(() => {});
+  f.stream.getTracks().forEach(t => { t.onended = null; t.stop(); }); f.source.disconnect(); f.ear.disconnect(); f.lock?.release().catch(() => {});
   document.body.classList.remove('following');
   $('listen').hidden = $('privacy').hidden = true; $('follow').hidden = false;
   drawLyrics();
