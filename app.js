@@ -1,4 +1,5 @@
 import { mod12, keyName, pitchName, noteName, isBlack, freq, keyOptions, capoOptions, transposeChord, isChord } from './music.js';
+import { Follower, versePasses, chroma } from './follow.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -147,6 +148,7 @@ function drawLyrics() {
     $('hint').hidden = true; return;
   }
   $('hint').hidden = false;
+  if (following) return drawFollowLyrics(layer);
   const highNotes = song.melody.flatMap(([m], i) => (m === song.hi ? [i] : []));
   const refIdx = (song.refrain ?? []).flat().map(s => s[0]);
   const build = (lines, keep) => {
@@ -193,11 +195,12 @@ function update() {
     capoOptions(p.sig).filter(c => c.fret).map(c => `<option value="${c.shape}">Capo ${c.fret}, ${song.mode === 'm' ? pitchName(c.shape + 9, c.shape) + 'm' : keyName(c.shape)} shapes</option>`).join('');
   $('chords').value = state.chords;
   if ($('chords').selectedIndex < 0) $('chords').value = has ? 'on' : 'off';
+  if (following?.tracker && following.shift !== p.shift) { const { cell } = following.tracker; following.tracker = new Follower(song, p.shift); following.tracker.seek(cell); following.shift = p.shift; }
   drawRoll(); drawLyrics(); refreshListKeys(); save();
 }
 function openSong(id, push = true) {
   const next = byId(id); if (!next) return;
-  stop(); song = next; state.song = id; verse = 0;
+  stop(); stopFollowing(); song = next; state.song = id; verse = 0;
   if (push && location.hash.slice(1) !== id) location.hash = id;
   $('title').textContent = song.title;
   $('credit').textContent = song.text !== undefined ? song.credits : [song.tune && `Tune: ${song.tune}`, song.theme].filter(Boolean).join(' · ');
@@ -235,7 +238,7 @@ function tone(midi, at, len, vol = 0.3, dest = bus) {
 function blip(midi) { if (playing) return; const c = audio(); if (c.currentTime - blipAt < 0.07) return; blipAt = c.currentTime; tone(midi, c.currentTime + 0.01, 0.35); }
 
 function start(from = 0) {
-  stop();
+  stop(); stopFollowing();
   const c = audio(), p = placement(song), part = $('part').value, spt = 60 / (song.bpm * +$('tempo').value) / TICKS;
   const dest = c.createGain(); dest.connect(bus);
   // Singing an octave down is normal for men; keep the accompaniment in its own register.
@@ -278,6 +281,103 @@ function stop() {
   const d = playing.dest; setTimeout(() => d.disconnect(), 200);
   playing = null; $('play').textContent = 'Play'; $('head')?.setAttribute('visibility', 'hidden'); light(-1);
 }
+
+// ---------- Following a singer ----------
+let following = null;
+// Browsers only hand a page the microphone when it is opened directly on a secure address.
+const canListen = !!navigator.mediaDevices?.getUserMedia && window.top === window;
+$('follow').hidden = !canListen;
+
+/** Every verse written out in singing order, refrain included, so the page only moves forward. */
+function drawFollowLyrics(layer) {
+  const highNotes = song.melody.flatMap(([m], i) => (m === song.hi ? [i] : [])), first = song.stanzas[0];
+  $('lyrics').innerHTML = versePasses(song).map((pass, n) => {
+    const extra = song.extra[n - song.stanzas.length];
+    const own = extra ? extra.lines.map((l, i) => ({ at: first[Math.floor((i * first.length) / extra.lines.length)][0][0], plain: l })) : song.stanzas[n].map(line => ({ at: line[0][0], line }));
+    const ref = (song.refrain ?? []).map(line => ({ at: line[0][0], line, ref: true })).filter(l => l.at >= pass.from && l.at <= pass.to);
+    const lines = [...own, ...ref].sort((a, b) => a.at - b.at), idx = lines.flatMap(l => (l.line ?? []).map(s => s[0]));
+    const highs = new Set(highNotes.map(i => owner(idx, i))), chords = layer ? {} : null;
+    if (layer && !extra) for (const [i, root, suffix] of song.chords) if (i >= pass.from && i <= pass.to) (chords[owner(idx, i)] ??= []).push(pitchName(root + layer.shift, layer.shape) + suffix);
+    return `<div class="stanza"><i>${extra ? extra.n : n + 1}</i>${lines.map(l => {
+      const tag = `<div class="line${l.ref ? ' ref' : ''}" data-p="${n}" data-at="${l.at}"`;
+      return l.plain !== undefined ? `${tag}>${esc(l.plain)}</div>` : verseHTML([l.line], idx, chords, extra ? new Set() : highs).replace('<div class="line"', tag);
+    }).join('')}</div>`;
+  }).join('');
+  if (following.line) showLine(following.spot, true);
+}
+function showLine(spot, force) {
+  let line = null;
+  $('lyrics').querySelectorAll(`[data-p="${spot.pass}"]`).forEach(l => { if (!line || +l.dataset.at <= spot.note) line = l; });
+  following.spot = spot;
+  if (!line || (line === following.line && !force)) return;
+  following.line?.classList.remove('cur'); following.line = line; line.classList.add('cur');
+  if (performance.now() < following.hands) return; // the reader is scrolling by hand
+  const main = $('main'), box = main.getBoundingClientRect();
+  main.scrollTo({ top: main.scrollTop + line.getBoundingClientRect().top - box.top - box.height * 0.3 });
+}
+async function startFollowing() {
+  stop(); $('follow').disabled = true;
+  const wanted = song; let stream;
+  const c = audio(); // made inside the tap, which phones insist on
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  } catch (e) {
+    return toast(e.name === 'NotAllowedError' ? 'The microphone is blocked. Allow it for this site in your browser settings, then try again.' : e.name === 'NotFoundError' ? 'No microphone was found on this device.' : 'The microphone couldn’t start. Another app may be using it.');
+  } finally { $('follow').disabled = false; }
+  if (song !== wanted || following) return stream.getTracks().forEach(t => t.stop());
+  const ear = c.createAnalyser(), source = c.createMediaStreamSource(stream), shift = placement(song).shift;
+  ear.fftSize = c.sampleRate > 32000 ? 16384 : 8192; ear.smoothingTimeConstant = 0; source.connect(ear);
+  const me = following = { stream, source, ear, shift, tracker: song.melody ? new Follower(song, shift) : null, line: null, hands: 0, deaf: 0, quiet: 0, floor: 0.003, pace: 1, lock: null };
+  stream.getTracks()[0].onended = () => { if (following === me) { stopFollowing(); toast('The microphone was disconnected.'); } };
+  document.body.classList.add('following');
+  $('listen').hidden = $('privacy').hidden = false; $('follow').hidden = true; $('pace').hidden = !!me.tracker;
+  $('heard').textContent = 'Listening. Start singing when you’re ready.';
+  drawLyrics();
+  if (me.tracker) { me.tracker.seek(me.tracker.passes[verse].start); showLine(me.tracker.cells[me.tracker.cell]); }
+  else $('main').scrollTo({ top: $('main').scrollTop + $('lyrics').getBoundingClientRect().top - 120 });
+  navigator.wakeLock?.request('screen').then(l => { if (following === me) me.lock = l; else l.release(); }).catch(() => {});
+  const wave = new Float32Array(ear.fftSize), bins = new Float32Array(ear.frequencyBinCount);
+  let last = performance.now(), scroll = null;
+  me.timer = setInterval(() => {
+    const now = performance.now(), dt = Math.min(0.25, (now - last) / 1000); last = now;
+    ear.getFloatTimeDomainData(wave);
+    let sum = 0; for (let i = wave.length - 4096; i < wave.length; i++) sum += wave[i] ** 2;
+    const rms = Math.sqrt(sum / 4096);
+    me.floor = rms < me.floor ? me.floor * 0.8 + rms * 0.2 : Math.min(0.012, me.floor * 1.002 + 1e-6);
+    $('level').value = Math.min(1, Math.sqrt(rms * 4));
+    if (now < me.deaf) return;
+    if (rms < Math.max(0.006, me.floor * 2.2)) {
+      me.quiet += dt; scroll = null;
+      if (me.done && me.quiet > 6) { stopFollowing(); toast('That’s the end of the song'); }
+      return;
+    }
+    me.quiet = 0;
+    if (!me.tracker) { // no tune on file: scroll steadily for as long as there is sound
+      if (now < me.hands) { scroll = null; return; }
+      const line = $('lyrics').querySelector('.line')?.offsetHeight ?? 30;
+      scroll = (scroll ?? $('main').scrollTop) + (line / 3.5) * me.pace * dt;
+      $('main').scrollTo({ top: scroll, behavior: 'instant' }); $('heard').textContent = 'Scrolling while you sing'; return;
+    }
+    ear.getFloatFrequencyData(bins);
+    const spot = me.tracker.hear(chroma(bins.map(d => 10 ** (d / 20)), c.sampleRate, ear.fftSize), dt), n = song.stanzas.length;
+    me.done = spot.end;
+    const text = `Verse ${spot.pass < n ? spot.pass + 1 : song.extra[spot.pass - n].n} of ${me.tracker.passes.length}`;
+    if ($('heard').textContent !== text) $('heard').textContent = text;
+    showLine(spot);
+  }, 100);
+}
+function stopFollowing() {
+  if (!following) return;
+  const f = following; following = null; clearInterval(f.timer);
+  f.stream.getTracks().forEach(t => { t.onended = null; t.stop(); }); f.source.disconnect(); f.lock?.release().catch(() => {});
+  document.body.classList.remove('following');
+  $('listen').hidden = $('privacy').hidden = true; $('follow').hidden = false;
+  drawLyrics();
+}
+$('follow').onclick = startFollowing;
+$('unfollow').onclick = () => { stopFollowing(); $('follow').focus(); };
+$('pace').onclick = e => { const b = e.target.closest('button'); if (b && following) following.pace = Math.min(4, Math.max(0.3, following.pace * +b.dataset.pace)); };
+for (const type of ['wheel', 'touchmove']) $('main').addEventListener(type, () => { if (following) following.hands = performance.now() + 4000; }, { passive: true });
 
 // ---------- Copying ----------
 let toastTimer;
@@ -327,8 +427,11 @@ $('chords').onchange = e => { state.chords = e.target.value; drawLyrics(); save(
 $('part').onchange = e => { state.part = e.target.value; save(); if (playing) start(); };
 $('tempo').onchange = () => { if (playing) start(); };
 $('play').onclick = () => (playing ? stop() : start());
-$('pitch').onclick = () => { stop(); const p = placement(song), c = audio(); const first = song.melody ? song.melody.find(n => n[0])[0] + p.shift : 60 + p.tonic; tone(first, c.currentTime + 0.02, 1.8); toast(`${song.melody ? 'First note' : 'Key note'}: ${noteName(first, p.sig)}`); };
-$('lyrics').onclick = e => { const b = e.target.closest('[data-v] > button'); if (!b) return; stop(); verse = +b.parentElement.dataset.v; markVerse(); start(); };
+$('pitch').onclick = () => { stop(); if (following) following.deaf = performance.now() + 2200; const p = placement(song), c = audio(); const first = song.melody ? song.melody.find(n => n[0])[0] + p.shift : 60 + p.tonic; tone(first, c.currentTime + 0.02, 1.8); toast(`${song.melody ? 'First note' : 'Key note'}: ${noteName(first, p.sig)}`); };
+$('lyrics').onclick = e => {
+  const spot = following?.tracker && e.target.closest('[data-p]');
+  if (spot) { const t = following.tracker; t.seek(t.cellOf(+spot.dataset.p, +spot.dataset.at)); following.hands = 0; return showLine(t.cells[t.cell]); }
+  const b = e.target.closest('[data-v] > button'); if (!b) return; stop(); verse = +b.parentElement.dataset.v; markVerse(); start(); };
 $('copy').onclick = () => copy(lyricsText(), 'Lyrics copied');
 $('star').onclick = () => { const i = state.set.indexOf(song.id); if (i < 0) state.set.push(song.id); else state.set.splice(i, 1); drawStar(); save(); if (state.filter === 'set') drawList(); };
 $('list').onclick = e => {

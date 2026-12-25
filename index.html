@@ -74,9 +74,11 @@
       <div class="tools">
         <label><span class="sr">Chords</span><select id="chords"></select></label>
         <div class="size" role="group" aria-label="Lyric size"><button data-size="-1" aria-label="Smaller lyrics">A−</button><button data-size="1" aria-label="Larger lyrics">A+</button></div>
+        <button id="follow" hidden>Follow my singing</button>
         <button id="copy">Copy lyrics</button>
         <span id="mine-tools" hidden><button id="edit-song">Edit</button><button id="delete-song">Delete</button></span>
       </div>
+      <p id="privacy" hidden>Tap any line to jump there. Sound is matched to the tune on this device, and is never recorded or sent anywhere.</p>
       <p id="hint"><mark>Highlighted</mark> words land on the highest note.</p>
       <div id="lyrics"></div>
       <footer>
@@ -85,6 +87,13 @@
       </footer>
     </section>
   </main>
+</div>
+
+<div id="listen" role="region" aria-label="Listening" hidden>
+  <meter id="level" min="0" max="1" value="0" aria-label="Microphone level"></meter>
+  <p id="heard" role="status"></p>
+  <span id="pace" role="group" aria-label="Scroll speed" hidden><button data-pace="0.85" aria-label="Scroll slower">−</button><button data-pace="1.18" aria-label="Scroll faster">+</button></span>
+  <button id="unfollow" class="solid">Stop</button>
 </div>
 
 <dialog id="song-dialog">

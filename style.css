@@ -84,6 +84,13 @@ mark,.hi{background:var(--mark);color:var(--ink);border-radius:3px;padding:0 2px
 .chorded .hi{background:linear-gradient(transparent 1.15em,var(--mark) 0)}
 .chorded .s.now{background:linear-gradient(transparent 1.15em,light-dark(#a3174c,#ffb3c9) 0);box-shadow:none}.chorded .j::before{padding-right:.15em}
 .free{white-space:pre-wrap}
+.following #lyrics{columns:1;padding-bottom:55vh}.following .line{cursor:pointer;border-radius:6px;transition:opacity .3s}
+.following #hint,.following footer{display:none}.following .page{padding-bottom:90px}
+.line.cur{background:light-dark(#fbe1e8,#5a1c37);box-shadow:0 0 0 .3em light-dark(#fbe1e8,#5a1c37)}.line.ref{font-style:italic}
+#privacy{margin-top:16px;color:var(--soft);font-size:15px}
+#listen{position:fixed;z-index:4;left:50%;bottom:max(16px,env(safe-area-inset-bottom,0px));translate:-50% 0;width:min(560px,calc(100vw - 32px));display:flex;align-items:center;gap:14px;background:var(--wine3);color:#fff;padding:10px 10px 10px 18px;border-radius:12px;box-shadow:0 6px 24px #0006}
+#heard{flex:1;font-weight:600;line-height:1.3}#level{width:56px;height:14px;flex:none}#pace{display:flex}#pace button{color:#fff;border-color:#ffffff55;width:44px;padding:0;font-size:20px}#pace button+button{margin-left:6px}
+#toast{z-index:6}
 footer{margin-top:24px;border-top:1px solid var(--line);padding-top:16px;color:var(--soft);font-size:14px;max-width:70ch}footer p+p{margin-top:6px}a{color:inherit}
 
 dialog{border:0;border-radius:14px;background:var(--page);color:var(--ink);padding:24px;width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 32px)}
@@ -105,4 +112,4 @@ form{display:grid;gap:14px}form h2{font:700 26px/1.1 var(--book)}form p{color:va
  #roll{height:250px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
-@media print{.top,aside,.stage .answer .singer,#roll,.transport,#keys,#keys-h,.tools,#star,#hint{display:none!important}.shell,html,body{display:block;height:auto}main{overflow:visible}.stage,.page{background:none;color:#000;padding:0}.key output,.key span,.key small,#credit{color:#000}}
+@media print{#listen,.top,aside,.stage .answer .singer,#roll,.transport,#keys,#keys-h,.tools,#star,#hint{display:none!important}.shell,html,body{display:block;height:auto}main{overflow:visible}.stage,.page{background:none;color:#000;padding:0}.key output,.key span,.key small,#credit{color:#000}}
