@@ -22,7 +22,7 @@ h1,h2,p,ul{margin:0}[hidden]{display:none!important}
 .solid{background:var(--gold);border-color:var(--gold);color:#2a0d18}.solid:hover{filter:brightness(1.06)}
 .only-narrow{display:none}
 .shell{display:grid;grid-template-columns:320px minmax(0,1fr);height:calc(100% - 60px)}
-main{overflow-y:auto;scroll-behavior:smooth}
+main{position:relative;overflow-y:auto;scroll-behavior:smooth}
 
 aside{background:var(--side);display:flex;flex-direction:column;overflow:hidden}
 .find{display:grid;gap:8px;padding:16px 16px 8px}
