@@ -1,0 +1,10 @@
+{
+    "name": "high-note",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "start": "python3 -m http.server 8080",
+        "test": "node --test",
+        "build:songs": "node scripts/build-songs.mjs"
+    }
+}

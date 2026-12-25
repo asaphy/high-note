@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>High Note hymnal</title>
+<meta name="claude:search" content="A hymn and Christian song key finder for singers and worship leaders. Choose the highest note you can sing comfortably and it transposes 283 public-domain hymns to the right key, with full lyrics, chords, capo positions, a playable melody graph and a set list. Wine-red hymnal look with a gold line marking your top note.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Choose your highest comfortable note and get the right key, lyrics and chords for 283 hymns.">
+<meta name="theme-color" content="#5c0f2e">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Libre+Caslon+Text:ital,wght@0,400;0,700;1,400&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <button id="open-library" class="ghost only-narrow" aria-expanded="false" aria-controls="library">Songs</button>
+  <strong class="brand">High Note</strong>
+  <button id="add-song" class="ghost">Add a song</button>
+</header>
+
+<div class="shell">
+  <aside id="library" aria-label="Song library">
+    <div class="find">
+      <input id="search" type="search" placeholder="Title, lyric, tune or writer" aria-label="Search songs" autocomplete="off">
+      <select id="filter" aria-label="Show">
+        <option value="known">Best known</option>
+        <option value="all">All songs</option>
+        <option value="set">My set list</option>
+        <option value="mine">Songs I added</option>
+        <optgroup label="Theme or season" id="themes"></optgroup>
+      </select>
+    </div>
+    <p id="count" role="status"></p>
+    <ul id="list"></ul>
+  </aside>
+
+  <main id="main">
+    <section class="stage" aria-label="Key and range">
+      <div class="head">
+        <div class="name">
+          <h1 id="title">Loading the hymnal…</h1>
+          <p id="credit"></p>
+        </div>
+        <button id="star" class="ghost" aria-pressed="false">Add to set</button>
+      </div>
+
+      <div class="answer">
+        <p class="key"><span>Sing it in</span><output id="key">–</output><small id="from"></small></p>
+        <div class="singer">
+          <div class="step"><span id="lab-high">Highest note</span>
+            <div role="group" aria-labelledby="lab-high"><button data-step="top,-1" aria-label="Lower the highest note">−</button><output id="top"></output><button data-step="top,1" aria-label="Raise the highest note">+</button></div></div>
+          <div class="step"><span id="lab-low">Lowest note</span>
+            <div role="group" aria-labelledby="lab-low"><button data-step="low,-1" aria-label="Lower the lowest note">−</button><output id="low"></output><button data-step="low,1" aria-label="Raise the lowest note">+</button></div></div>
+          <label class="step"><span>Voice</span><select id="voice"></select></label>
+        </div>
+      </div>
+
+      <svg id="roll" aria-label="Melody graph with your highest note"></svg>
+
+      <div class="transport">
+        <button id="play" class="solid">Play</button>
+        <button id="pitch" class="ghost">Starting note</button>
+        <label><span class="sr">Listen to</span><select id="part"></select></label>
+        <label><span class="sr">Tempo</span><select id="tempo"><option value="0.7">Slow</option><option value="1" selected>Usual tempo</option><option value="1.2">Brisk</option></select></label>
+      </div>
+      <p id="fit" role="status"></p>
+
+      <h2 id="keys-h">Prefer another key?</h2>
+      <div id="keys" role="group" aria-labelledby="keys-h"></div>
+    </section>
+
+    <section class="page" aria-label="Lyrics">
+      <div class="tools">
+        <label><span class="sr">Chords</span><select id="chords"></select></label>
+        <div class="size" role="group" aria-label="Lyric size"><button data-size="-1" aria-label="Smaller lyrics">A−</button><button data-size="1" aria-label="Larger lyrics">A+</button></div>
+        <button id="copy">Copy lyrics</button>
+        <span id="mine-tools" hidden><button id="edit-song">Edit</button><button id="delete-song">Delete</button></span>
+      </div>
+      <p id="hint"><mark>Highlighted</mark> words land on the highest note.</p>
+      <div id="lyrics"></div>
+      <footer>
+        <p id="source"></p>
+        <p>Scores and lyrics from the <a href="http://openhymnal.org/">Open Hymnal Project</a>, public domain in the United States. Chords are worked out from the four-part harmony.</p>
+      </footer>
+    </section>
+  </main>
+</div>
+
+<dialog id="song-dialog">
+  <form id="song-form" method="dialog">
+    <h2 id="form-h">Add a song</h2>
+    <p>For worship songs that aren’t in the hymnal. It stays in this browser. Put chords in square brackets before the syllable, such as [G]Grace.</p>
+    <label>Title<input id="f-title" required maxlength="120"></label>
+    <label>Writer or artist<input id="f-by" maxlength="120"></label>
+    <div class="row">
+      <label>Written in<select id="f-key"></select></label>
+      <label>Highest sung note<select id="f-hi"></select></label>
+      <label>Lowest sung note<select id="f-lo"></select></label>
+    </div>
+    <label>Lyrics and chords<textarea id="f-text" rows="9" placeholder="Verse 1&#10;[G]First line of the [C]song"></textarea></label>
+    <p id="f-err" role="alert"></p>
+    <div class="row end"><button type="button" id="f-cancel">Cancel</button><button class="solid" id="f-save">Save song</button></div>
+  </form>
+</dialog>
+<div id="toast" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
